@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>起源之地 MOD</title>
+  <link rel="icon" type="image/png" href="ico.png">
+  <style>
+    :root {
+      --bg-void: #020408;
+      --text-primary: #e8edf2;
+      --text-secondary: #a8b5c2;
+      --sidebar-collapsed: 68px;
+      --sidebar-expanded: 220px;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { height: 100%; overflow: hidden; font-family: 'Inter', 'Segoe UI', 'PingFang SC', sans-serif; }
+    body {
+      background: var(--bg-void);
+      color: var(--text-primary);
+      cursor: url('cursor.png'), auto;
+    }
+	
+
+
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      background: url('bg1.png') center/cover no-repeat;
+      opacity: 0.25;
+      filter: brightness(0.6) saturate(0.4);
+    }
+
+    #celestialCanvas {
+      position: fixed; inset: 0; z-index: 1;
+      pointer-events: none; opacity: 0.55;
+    }
+
+    .grid-overlay {
+      position: fixed; inset: 0; z-index: 2;
+      pointer-events: none;
+      background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(255,255,255,0.02) 2px, rgba(255,255,255,0.02) 4px);
+    }
+
+    .main-wrapper {
+      position: relative; z-index: 4;
+      margin-left: var(--sidebar-collapsed); height: 100vh;
+      transform: translateX(-16px); opacity: 0;
+      transition: margin-left 0.35s cubic-bezier(0.22,0.61,0.36,1), transform 0.7s, opacity 0.7s;
+    }
+    body.loaded .main-wrapper { transform: translateX(0); opacity: 1; }
+
+    #loadingScreen {
+      position: fixed; inset: 0; background: #010101; z-index: 10000;
+      transition: opacity 0.8s; opacity: 1; visibility: visible;
+    }
+    #loadingScreen.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+    .loader-track {
+      position: absolute; left: 0; top: 0; width: 10px; height: 100vh;
+      background: #14181e; border-radius: 0 6px 6px 0; overflow: hidden;
+      transition: width 0.5s, left 0.5s, border-radius 0.3s;
+      z-index: 10001;
+    }
+    .loader-fill {
+      position: absolute; top: 0; left: 0; width: 100%; height: 0%;
+      background: linear-gradient(180deg, #d0dae4, #607080);
+      border-radius: 0 6px 6px 0; box-shadow: 0 0 35px rgba(180,200,220,0.8);
+      transition: height 0.25s;
+    }
+    .loader-track.completed {
+      width: 100vw; left: 0; border-radius: 0; background: transparent;
+    }
+    .loader-track.completed .loader-fill {
+      height: 100%; width: 100%; background: rgba(180,200,220,0.12);
+      box-shadow: 0 0 90px rgba(200,220,240,0.45);
+      transition: width 0.9s cubic-bezier(0.22,0.61,0.36,1);
+    }
+    .loader-text {
+      position: absolute; left: 26px; top: 20px; writing-mode: vertical-rl;
+      font-family: 'JetBrains Mono', monospace; font-size: 1.6rem;
+      letter-spacing: 0.35em; color: #b0c0d0;
+      transition: top 0.25s, opacity 0.5s; z-index: 10002;
+    }
+    .loader-text.fade-out { opacity: 0; }
+    .loader-right {
+      position: absolute; right: 18%; top: 50%; transform: translateY(-50%);
+      display: flex; flex-direction: column; align-items: center; gap: 24px;
+      color: #8898a8; z-index: 9999;
+    }
+    .loader-logo-img { width: 160px; height: 160px; object-fit: contain; }
+    .studio-logo {
+      font-family: monospace; letter-spacing: 0.2em;
+      border: 1px solid rgba(180,200,220,0.3); padding: 8px 22px;
+      clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+    }
+
+    .sidebar {
+      position: fixed; left: 0; top: 0; height: 100vh;
+      width: var(--sidebar-collapsed); background: rgba(8,10,14,0.85);
+      backdrop-filter: blur(28px); border-right: 1px solid rgba(180,190,200,0.08);
+      z-index: 999; display: flex; flex-direction: column; align-items: center;
+      transition: width 0.35s; box-shadow: 6px 0 40px rgba(0,0,0,0.6);
+      overflow: hidden;
+    }
+    .sidebar:hover { width: var(--sidebar-expanded); }
+
+    .sidebar-logo {
+      margin-top: 28px; width: 42px; height: 42px; object-fit: contain;
+      transition: all 0.35s; filter: drop-shadow(0 0 10px rgba(180,200,220,0.4));
+    }
+    .sidebar:hover .sidebar-logo { width: 66px; height: 66px; }
+
+    .nav-icons {
+      display: flex; flex-direction: column; gap: 6px; margin-top: 32px;
+      width: 100%; align-items: center;
+    }
+    .nav-icon-item {
+      width: 100%; display: flex; align-items: center;
+      padding: 10px 16px; cursor: pointer; text-decoration: none;
+      border-left: 2px solid transparent; transition: background 0.3s, border-color 0.3s;
+      justify-content: center;
+    }
+    .sidebar:hover .nav-icon-item { justify-content: flex-start; }
+    .nav-icon-item.active {
+      border-left-color: #c0d0e0; background: rgba(180,200,220,0.06);
+    }
+    .nav-icon-img {
+      width: 26px; height: 26px; background-size: contain; background-repeat: no-repeat;
+      background-position: center; filter: grayscale(0.3) brightness(1.2);
+      transition: all 0.3s; flex-shrink: 0;
+    }
+    .nav-label {
+      color: #c0d0e0; font-size: 0.85rem; letter-spacing: 0.06em;
+      white-space: nowrap; font-weight: 500;
+      transition: opacity 0.3s 0.1s, transform 0.3s 0.1s, width 0s;
+      opacity: 0; transform: translateX(-8px); width: 0; overflow: hidden;
+    }
+    .sidebar:hover .nav-label {
+      opacity: 1; transform: translateX(0); width: auto; overflow: visible;
+      margin-left: 16px;
+    }
+    .sidebar-bottom {
+      margin-top: auto; margin-bottom: 24px; font-size: 0.65rem;
+      color: #55606c; letter-spacing: 0.15em;
+      opacity: 0; transition: opacity 0.3s;
+    }
+    .sidebar:hover .sidebar-bottom { opacity: 1; }
+
+    .scroll-container {
+      scroll-snap-type: y mandatory; overflow-y: scroll; height: 100vh;
+      scroll-behavior: smooth;
+    }
+    .snap-section {
+      scroll-snap-align: start; min-height: 100vh;
+      display: flex; align-items: center; justify-content: center;
+      padding: 60px 32px; position: relative;
+      background-size: cover; background-position: center;
+    }
+    .snap-section::after {
+      content: ''; position: absolute; bottom: 0; left: 0; width: 100%; height: 50%;
+      background: linear-gradient(to top, rgba(2,4,8,0.95) 0%, transparent 100%);
+      pointer-events: none; z-index: 1;
+    }
+    .section-content {
+      position: relative; z-index: 2; max-width: 1200px; width: 100%;
+      opacity: 0; transform: scale(0.88) translateY(40px);
+      transition: opacity 0.9s, transform 0.9s;
+    }
+    .snap-section.visible .section-content { opacity: 1; transform: scale(1) translateY(0); }
+
+    .hero-title { font-weight: 800; font-size: clamp(3rem, 7vw, 5.5rem); color: #fff; text-shadow: 0 0 100px rgba(180,200,220,0.3); line-height: 1.1; }
+    .accent-text { color: #d0dae4; text-shadow: 0 0 60px rgba(200,220,240,0.5); }
+    .btn {
+      padding: 14px 38px; font-weight: 700; font-size: 1rem; letter-spacing: 0.08em;
+      text-decoration: none; clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+      transition: all 0.3s ease; display: inline-block; cursor: pointer;
+      border: none; position: relative; overflow: hidden;
+    }
+    .btn::after {
+      content: ''; position: absolute; top: 50%; left: 50%; width: 0; height: 0;
+      background: rgba(255,255,255,0.15); border-radius: 50%;
+      transform: translate(-50%,-50%); transition: width 0.6s, height 0.6s;
+    }
+    .btn:active::after { width: 300px; height: 300px; }
+    .btn-primary { background: rgba(30,40,55,0.8); border: 1.5px solid rgba(200,210,230,0.5); color: #fff; }
+    .btn-primary:hover { background: rgba(50,60,80,0.9); border-color: #e0e8f0; box-shadow: 0 0 45px rgba(180,200,220,0.25); transform: translateY(-3px); }
+    .btn-secondary { background: transparent; border: 1.5px solid rgba(160,180,200,0.4); color: #c0d0e0; }
+    .btn-secondary:hover { border-color: #e0e8f0; color: #fff; transform: translateY(-3px); }
+    .btn-download { background: rgba(40,50,65,0.8); border: 2px solid rgba(200,220,240,0.55); color: #fff; font-size: 1.1rem; }
+    .btn-download:hover { background: rgba(70,80,100,0.9); border-color: #fff; box-shadow: 0 0 55px rgba(200,220,240,0.3); transform: translateY(-3px); }
+
+    .features-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px; }
+    .panel-card {
+      background: rgba(20,24,30,0.82); border: 1px solid rgba(180,190,200,0.15);
+      padding: 32px 24px; clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+      transition: all 0.4s; backdrop-filter: blur(10px);
+    }
+    .panel-card:hover { border-color: rgba(210,220,235,0.5); transform: translateY(-5px); box-shadow: 0 0 35px rgba(180,200,220,0.08); }
+    .units-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; }
+    .tech-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+
+    @media (max-width: 800px) {
+      .tech-grid { grid-template-columns: 1fr; }
+      .sidebar { width: 52px; }
+      .main-wrapper { margin-left: 52px; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="grid-overlay"></div>
+
+  <div id="loadingScreen">
+    <div class="loader-track" id="loaderTrack"><div class="loader-fill" id="loaderFill"></div></div>
+    <div class="loader-text" id="loaderText">0% 加载中…</div>
+    <div class="loader-right">
+      <img class="loader-logo-img" src="loader-logo.png" alt="Logo" onerror="this.style.display='none'">
+      <div class="studio-logo">VERTIGO STORM</div>
+      <p style="font-size:0.7rem; color:#6a7a88;">源初 · 太空电梯基地</p>
+    </div>
+  </div>
+
+  <canvas id="celestialCanvas"></canvas>
+
+  <aside class="sidebar" id="sidebar">
+    <img class="sidebar-logo" src="mod-logo.png" alt="MOD Logo" onerror="this.src='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 40 40%22%3E%3Crect x=%228%22 y=%228%22 width=%2224%22 height=%2224%22 fill=%22none%22 stroke=%22%23b0c0d0%22 stroke-width=%222%22/%3E%3C/svg%3E'">
+    <div class="nav-icons">
+      <a href="#hero" class="nav-icon-item active">
+        <div class="nav-icon-img" style="background-image: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23c0d0e0%22 stroke-width=%221.5%22%3E%3Cpath d=%22M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z%22/%3E%3Cpolyline points=%229 22 9 12 15 12 15 22%22/%3E%3C/svg%3E');"></div>
+        <span class="nav-label">起源之地</span>
+      </a>
+	  
+	  <a href="#story" class="nav-icon-item">
+ 	   <div class="nav-icon-img" style="background-image: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23c0d0e0%22 stroke-width=%221.5%22%3E%3Cpath d=%22M12 2L2 7l10 5 10-5-10-5z%22/%3E%3Cpath d=%22M2 17l10 5 10-5%22/%3E%3Cpath d=%22M2 12l10 5 10-5%22/%3E%3C/svg%3E');"></div>
+ 	   <span class="nav-label">背景故事</span>
+	  </a>
+	  
+	  
+	  
+	  
+      <a href="#features" class="nav-icon-item">
+        <div class="nav-icon-img" style="background-image: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23c0d0e0%22 stroke-width=%221.5%22%3E%3Cpolygon points=%2212 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2%22/%3E%3C/svg%3E');"></div>
+        <span class="nav-label">核心特色</span>
+      </a>
+      <a href="#units" class="nav-icon-item">
+        <div class="nav-icon-img" style="background-image: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23c0d0e0%22 stroke-width=%221.5%22%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%223%22/%3E%3Cpath d=%22M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z%22/%3E%3C/svg%3E');"></div>
+        <span class="nav-label">单位蓝图</span>
+      </a>
+      <a href="#systems" class="nav-icon-item">
+        <div class="nav-icon-img" style="background-image: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23c0d0e0%22 stroke-width=%221.5%22%3E%3Crect x=%223%22 y=%223%22 width=%227%22 height=%227%22/%3E%3Crect x=%2214%22 y=%223%22 width=%227%22 height=%227%22/%3E%3Crect x=%2214%22 y=%2214%22 width=%227%22 height=%227%22/%3E%3Crect x=%223%22 y=%2214%22 width=%227%22 height=%227%22/%3E%3C/svg%3E');"></div>
+        <span class="nav-label">科技系统</span>
+      </a>
+      <a href="#download" class="nav-icon-item">
+        <div class="nav-icon-img" style="background-image: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23c0d0e0%22 stroke-width=%221.5%22%3E%3Cpath d=%22M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4%22/%3E%3Cpolyline points=%227 10 12 15 17 10%22/%3E%3Cline x1=%2212%22 y1=%2215%22 x2=%2212%22 y2=%223%22/%3E%3C/svg%3E');"></div>
+        <span class="nav-label">部署下载</span>
+      </a>
+	  
+      <a href="#credits" class="nav-icon-item">
+        <div class="nav-icon-img" style="background-image: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23c0d0e0%22 stroke-width=%221.5%22%3E%3Cpath d=%22M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2%22/%3E%3Ccircle cx=%229%22 cy=%227%22 r=%224%22/%3E%3Cpath d=%22M23 21v-2a4 4 0 0 0-3-3.87%22/%3E%3Cpath d=%22M16 3.13a4 4 0 0 1 0 7.75%22/%3E%3C/svg%3E');"></div>
+        <span class="nav-label">鸣谢名单</span>
+      </a>
+	  
+	  
+      <a href="#sponsor" class="nav-icon-item">
+        <div class="nav-icon-img" style="background-image: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23c0d0e0%22 stroke-width=%221.5%22%3E%3Ccircle cx=%2212%22 cy=%2212%22 r=%229%22/%3E%3Ctext x=%2212%22 y=%2216%22 text-anchor=%22middle%22 font-size=%2210%22 fill=%22%23c0d0e0%22 stroke=%22none%22%3E¥%3C/text%3E%3C/svg%3E');"></div>
+        <span class="nav-label">赞助支持</span>
+      </a>
+	  
+	  
+	  
+	  
+	  
+	  
+	  
+	  
+	  
+	  
+    </div>
+    <div class="sidebar-bottom">VERTIGO STORM</div>
+  </aside>
+
+  <div class="main-wrapper">
+    <div class="scroll-container" id="scrollContainer">
+
+      <section class="snap-section" id="hero" style="background-image: url('bg2.png');">
+        <div class="section-content" style="text-align:center;">
+          <div style="display:inline-block; padding:6px 22px; border:1px solid rgba(180,200,220,0.4); border-radius:30px; color:#b0c0d0; font-size:0.8rem; letter-spacing:0.15em; margin-bottom:24px;">◆ SOURCEANTIA · 源初 ◆</div>
+          <h1 class="hero-title">《命令与征服 · 红色警戒 II》  <br><span class="accent-text">起源之地</span></h1>
+          <p style="font-size:1.2rem; color:#a0b0c0; margin:20px 0;">中型近现代科幻MOD · C&C:Sourceantia拼装小组 为您呈现</p>
+          <div style="display:flex; gap:18px; justify-content:center; flex-wrap:wrap; margin-top:28px;">
+            <a href="#download" class="btn btn-primary magnetic">正在开发</a>
+            <a href="#features" class="btn btn-secondary magnetic">探索源初</a>
+          </div>
+        </div>
+      </section>
+
+		
+		<!-- 背景故事 (bg7.png) -->
+      <section class="snap-section" id="story" style="background-image: url('bg3.png');">
+        <div class="section-content">
+          <div style="text-align:center; margin-bottom:40px;">
+            <div style="color:#8898a8;">LORE</div>
+            <h2 style="color:#fff; font-size:2.2rem;">起源故事</h2>
+            <div style="width:50px; height:2px; background:#a0b0c0; margin:14px auto;"></div>
+          </div>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:24px; color:#b0c0d0;">
+            <div class="panel-card">
+              <p>在2047年，人类第一座太空电梯“源初之塔”竣工，开启了近地轨道工业化时代。然而，能源争夺与地缘冲突也随之升级……</p>
+            </div>
+            <div class="panel-card">
+              <p>Vertigo Storm工作室以此为核心，构建了《红色警戒2：起源之地》的全新世界观，将经典RTS与太空科幻深度结合。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="snap-section" id="features" style="background-image: url('bg4.png');">
+        <div class="section-content">
+          <div style="text-align:center; margin-bottom:48px;"><div style="color:#8898a8;">CORE FEATURES</div><h2 style="font-size:2.2rem; color:#fff;">模组核心特色</h2></div>
+          <div class="features-grid">
+            <div class="panel-card"><h3>🌌 全新阵营「源核」</h3><p>基于太空电梯能源科技。</p></div>
+            <div class="panel-card"><h3>🛡️ 能量护盾</h3><p>建筑与单位可充能护盾。</p></div>
+            <div class="panel-card"><h3>🛰️ 轨道打击</h3><p>卫星阵列精确炮击。</p></div>
+            <div class="panel-card"><h3>🔬 深度科技树</h3><p>超过50项科技升级。</p></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="snap-section" id="units" style="background-image: url('bg5.png');">
+        <div class="section-content">
+          <div style="text-align:center; margin-bottom:40px;"><h2 style="color:#fff;">新增特色单位</h2></div>
+          <div class="units-grid">
+            <div class="panel-card"><img src="unit-arc.png" style="width:100%; height:160px; object-fit:cover;"><h3>XX坦克</h3></div>
+            <div class="panel-card"><img src="unit-ghost.png" style="width:100%; height:160px; object-fit:cover;"><h3>XX战机</h3></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="snap-section" id="systems" style="background-image: url('bg6.png');">
+        <div class="section-content">
+          <div style="text-align:center;"><h2 style="color:#fff;">核心科技系统</h2></div>
+          <div class="tech-grid" style="margin-top:40px;">
+            <div class="panel-card"><h3>⚡ 能量武器</h3><ul><li>电磁轨道炮</li><li>等离子炮塔</li></ul></div>
+            <div class="panel-card"><h3>🛸 无人机</h3><ul><li>侦察无人机</li><li>攻击蜂群</li></ul></div>
+          </div>
+        </div>
+      </section>
+		
+
+
+
+
+      <section class="snap-section" id="download" style="background-image: url('bg7.png');">
+        <div class="section-content" style="text-align:center;">
+          <h2 style="font-size:2.5rem; color:#fff;">部署 Sourceantia</h2>
+          <p>v0.0.1 · Vertigo Storm · C&C:Sourceantia拼装小组</p>
+<!--           <a href="#" class="btn btn-download magnetic">⬇ 立即下载 MOD</a>-->
+		  <span class="btn btn-download disabled">🔒 开发中，敬请期待</span>
+        </div>
+      </section>
+	  
+	  
+	  
+	        <!-- 鸣谢列表 (bg7.png) -->
+      <section class="snap-section" id="credits" style="background-image: url('bg8.png');">
+        <div class="section-content">
+          <div style="text-align:center; margin-bottom:48px;">
+            <div style="color:#8898a8; font-size:0.75rem; letter-spacing:0.18em;">CREDITS</div>
+            <h2 style="font-size:2.2rem; color:#fff; font-weight:700;">制作团队</h2>
+            <div style="width:50px; height:2px; background:#a0b0c0; margin:14px auto;"></div>
+            <p style="color:#a0b0c0; margin-top:8px;">谨此向所有为 Sourceantia 付出心血的贡献者致敬</p>
+          </div>
+          <div class="features-grid">
+            <!-- 成员1 -->
+            <div class="panel-card" style="text-align:center;">
+              <img src="fjg.jpg" alt="头像" style="width:90px; height:90px; border-radius:50%; object-fit:cover; border:2px solid rgba(200,210,220,0.4); margin-bottom:16px;">
+              <h3 style="color:#fff; font-size:1.1rem;">凤九歌</h3>
+              <div style="color:#8898a8; font-size:0.75rem; letter-spacing:0.08em; margin-bottom:8px;">INI师</div>
+              <p style="color:#b0c0d0; font-size:0.9rem;">为Sc编写基础INI框架</p>
+            </div>
+			
+            <!-- 继续添加更多成员卡片 -->
+			
+            <div class="panel-card" style="text-align:center;">
+              <img src="mz.jpg" alt="头像" style="width:90px; height:90px; border-radius:50%; object-fit:cover; border:2px solid rgba(200,210,220,0.4); margin-bottom:16px;">
+              <h3 style="color:#fff; font-size:1.1rem;">萌菌指挥官</h3>
+              <div style="color:#8898a8; font-size:0.75rem; letter-spacing:0.08em; margin-bottom:8px;">地图师</div>
+              <p style="color:#b0c0d0; font-size:0.9rem;">为Sc制作地图地形</p>
+            </div>
+			
+            <div class="panel-card" style="text-align:center;">
+              <img src="mwqh.jpg" alt="头像" style="width:90px; height:90px; border-radius:50%; object-fit:cover; border:2px solid rgba(200,210,220,0.4); margin-bottom:16px;">
+              <h3 style="color:#fff; font-size:1.1rem;">门外秋枫 Seal_Navy</h3>
+              <div style="color:#8898a8; font-size:0.75rem; letter-spacing:0.08em; margin-bottom:8px;">地图师</div>
+              <p style="color:#b0c0d0; font-size:0.9rem;">为Sc制作地图地形</p>
+            </div>
+			
+            <div class="panel-card" style="text-align:center;">
+              <img src="bf.jpg" alt="头像" style="width:90px; height:90px; border-radius:50%; object-fit:cover; border:2px solid rgba(200,210,220,0.4); margin-bottom:16px;">
+              <h3 style="color:#fff; font-size:1.1rem;">不烦</h3>
+              <div style="color:#8898a8; font-size:0.75rem; letter-spacing:0.08em; margin-bottom:8px;">INI师</div>
+              <p style="color:#b0c0d0; font-size:0.9rem;">为Sc编写各类INI组件</p>
+            </div>
+			
+            <div class="panel-card" style="text-align:center;">
+              <img src="pl.jpg" alt="头像" style="width:90px; height:90px; border-radius:50%; object-fit:cover; border:2px solid rgba(200,210,220,0.4); margin-bottom:16px;">
+              <h3 style="color:#fff; font-size:1.1rem;">佩龙旗舰指挥官</h3>
+              <div style="color:#8898a8; font-size:0.75rem; letter-spacing:0.08em; margin-bottom:8px;">素材师</div>
+              <p style="color:#b0c0d0; font-size:0.9rem;">为Sc提供了诸多VXL</p>
+            </div>
+
+            <div class="panel-card" style="text-align:center;">
+              <img src="qlnzf.jpg" alt="头像" style="width:90px; height:90px; border-radius:50%; object-fit:cover; border:2px solid rgba(200,210,220,0.4); margin-bottom:16px;">
+              <h3 style="color:#fff; font-size:1.1rem;">齐拉诺佐夫</h3>
+              <div style="color:#8898a8; font-size:0.75rem; letter-spacing:0.08em; margin-bottom:8px;">平面设计师</div>
+              <p style="color:#b0c0d0; font-size:0.9rem;">为Sc制作平面概念设计</p>
+            </div>
+			
+            <div class="panel-card" style="text-align:center;">
+              <img src="wdm.jpg" alt="头像" style="width:90px; height:90px; border-radius:50%; object-fit:cover; border:2px solid rgba(200,210,220,0.4); margin-bottom:16px;">
+              <h3 style="color:#fff; font-size:1.1rem;">W.D.RN</h3>
+              <div style="color:#8898a8; font-size:0.75rem; letter-spacing:0.08em; margin-bottom:8px;">INI师</div>
+              <p style="color:#b0c0d0; font-size:0.9rem;">为Sc编写基础INI框架</p>
+            </div>
+			
+            <div class="panel-card" style="text-align:center;">
+              <img src="mlmy.jpg" alt="头像" style="width:90px; height:90px; border-radius:50%; object-fit:cover; border:2px solid rgba(200,210,220,0.4); margin-bottom:16px;">
+              <h3 style="color:#fff; font-size:1.1rem;">玛格梅依</h3>
+              <div style="color:#8898a8; font-size:0.75rem; letter-spacing:0.08em; margin-bottom:8px;">INI师</div>
+              <p style="color:#b0c0d0; font-size:0.9rem;">为Sc编写基础INI框架</p>
+            </div>
+			
+            <div class="panel-card" style="text-align:center;">
+              <img src="ccs.jpg" alt="头像" style="width:90px; height:90px; border-radius:50%; object-fit:cover; border:2px solid rgba(200,210,220,0.4); margin-bottom:16px;">
+              <h3 style="color:#fff; font-size:1.1rem;">脆脆鲨</h3>
+              <div style="color:#8898a8; font-size:0.75rem; letter-spacing:0.08em; margin-bottom:8px;">主创，素材师</div>
+              <p style="color:#b0c0d0; font-size:0.9rem;">为Sc制作诸多美术资产</p>
+            </div>
+			
+            <div class="panel-card" style="text-align:center;">
+              <img src="none.jpeg" alt="头像" style="width:90px; height:90px; border-radius:50%; object-fit:cover; border:2px solid rgba(200,210,220,0.4); margin-bottom:16px;">
+              <h3 style="color:#fff; font-size:1.1rem;">虚位以待</h3>
+              <div style="color:#8898a8; font-size:0.75rem; letter-spacing:0.08em; margin-bottom:8px;">虚位以待</div>
+              <p style="color:#b0c0d0; font-size:0.9rem;">贡献描述</p>
+            </div>
+
+            <div class="panel-card" style="text-align:center;">
+              <img src="none.jpeg" alt="头像" style="width:90px; height:90px; border-radius:50%; object-fit:cover; border:2px solid rgba(200,210,220,0.4); margin-bottom:16px;">
+              <h3 style="color:#fff; font-size:1.1rem;">虚位以待</h3>
+              <div style="color:#8898a8; font-size:0.75rem; letter-spacing:0.08em; margin-bottom:8px;">虚位以待</div>
+              <p style="color:#b0c0d0; font-size:0.9rem;">贡献描述</p>
+            </div>
+
+
+            <div class="panel-card" style="text-align:center;">
+              <img src="none.jpeg" alt="头像" style="width:90px; height:90px; border-radius:50%; object-fit:cover; border:2px solid rgba(200,210,220,0.4); margin-bottom:16px;">
+              <h3 style="color:#fff; font-size:1.1rem;">虚位以待</h3>
+              <div style="color:#8898a8; font-size:0.75rem; letter-spacing:0.08em; margin-bottom:8px;">虚位以待</div>
+              <p style="color:#b0c0d0; font-size:0.9rem;">贡献描述</p>
+            </div>
+
+
+
+          </div>
+        </div>
+      </section>
+	  
+	  
+	        <!-- 赞助支持 (bg8.png) -->
+      <section class="snap-section" id="sponsor" style="background-image: url('bg8.png');">
+        <div class="section-content" style="text-align:center;">
+          <div style="margin-bottom:48px;">
+            <div style="color:#8898a8; font-size:0.75rem; letter-spacing:0.18em;">SPONSOR</div>
+            <h2 style="font-size:2.2rem; color:#fff; font-weight:700;">赞助支持</h2>
+            <div style="width:50px; height:2px; background:#a0b0c0; margin:14px auto;"></div>
+            <p style="color:#a0b0c0; max-width:600px; margin:12px auto 0;">您的每一份支持都将加速 Sourceantia 的开发，帮助我们实现更宏大的世界愿景。</p>
+          </div>
+
+          <div class="features-grid" style="grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));">
+            <!-- 赞助说明卡片 -->
+            <div class="panel-card">
+              <div style="font-size:2rem; margin-bottom:12px;">🚀</div>
+              <h3 style="color:#fff;">开发基金</h3>
+              <p style="color:#b0c0d0; font-size:0.9rem;">
+                赞助资金将用于购买3D模型素材、音效库授权以及服务器维护，让模组保持免费且高质量。
+              </p>
+              <ul style="text-align:left; color:#b0c0d0; padding-left:18px; margin-top:10px;">
+                <li>1</li>
+                <li>2</li>
+                <li>3</li>
+              </ul>
+            </div>
+
+            <!-- 支付宝二维码 -->
+            <div class="panel-card" style="text-align:center;">
+              <h3 style="color:#fff; margin-bottom:12px;">支付宝</h3>
+              <img src="alipay-qr.png" alt="支付宝二维码" style="width:160px; height:160px; object-fit:contain; background:#fff; padding:8px; border-radius:4px;" onerror="this.style.display='none'">
+              <p style="color:#8898a8; font-size:0.8rem; margin-top:10px;">扫描二维码赞助</p>
+            </div>
+
+            <!-- 微信二维码 -->
+            <div class="panel-card" style="text-align:center;">
+              <h3 style="color:#fff; margin-bottom:12px;">微信支付</h3>
+              <img src="wechat-qr.png" alt="微信二维码" style="width:160px; height:160px; object-fit:contain; background:#fff; padding:8px; border-radius:4px;" onerror="this.style.display='none'">
+              <p style="color:#8898a8; font-size:0.8rem; margin-top:10px;">扫描二维码赞助</p>
+            </div>
+          </div>
+
+          <p style="color:#6a7888; font-size:0.8rem; margin-top:32px;">感谢您成为 Sourceantia 的早期支持者！<br>如有疑问请通过 GitHub Issues 或邮箱联系我们。</p>
+        </div>
+      </section>
+	  
+	  
+	  
+	  
+
+    </div>
+    <footer style="text-align:center; padding:24px; color:#506070;">© 2026 Vertigo Storm</footer>
+  </div>
+
+  <audio id="bgm" loop preload="auto" src="bgm.mp3"></audio>
+  <audio id="hoverSound" preload="auto" src="button.wav"></audio>
+
+  <script>
+    (function() {
+      // 加载动画 (保持不变)
+      const loadingScreen = document.getElementById('loadingScreen');
+      const loaderTrack = document.getElementById('loaderTrack');
+      const loaderFill = document.getElementById('loaderFill');
+      const loaderText = document.getElementById('loaderText');
+      const viewHeight = window.innerHeight;
+      let progress = 0;
+      
+      const interval = setInterval(() => {
+        progress += Math.random() * 5 + 2;
+        if (progress >= 100) {
+          progress = 100; clearInterval(interval);
+          loaderFill.style.height = '100%';
+          loaderText.textContent = '100% 加载中…';
+          loaderText.style.top = `${viewHeight - 40}px`;
+          setTimeout(() => {
+            loaderTrack.classList.add('completed');
+            loaderText.classList.add('fade-out');
+            setTimeout(() => {
+              loadingScreen.classList.add('hidden');
+              document.body.classList.add('loaded');
+              document.getElementById('hero').classList.add('visible');
+              initSnapObserver();
+              // 不再在此处自动播放背景音乐，等待用户交互
+            }, 950);
+          }, 600);
+        } else {
+          const p = Math.min(progress, 100);
+          loaderFill.style.height = p + '%';
+          loaderText.textContent = Math.floor(p) + '% 加载中…';
+          loaderText.style.top = `${(p / 100) * viewHeight - 10}px`;
+        }
+      }, 85);
+
+      // 3D天体 (保持不变)
+      const canvas = document.getElementById('celestialCanvas');
+      const ctx = canvas.getContext('2d');
+      function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+      resize(); window.addEventListener('resize', resize);
+      const spheres = [];
+      for (let i = 0; i < 14; i++) spheres.push({
+        x: Math.random()*canvas.width, y: Math.random()*canvas.height,
+        radius: 15+Math.random()*55, angle: Math.random()*Math.PI*2,
+        speed: 0.001+Math.random()*0.004, satellites: Math.floor(Math.random()*4)+1
+      });
+      function drawCelestial() {
+        ctx.clearRect(0,0,canvas.width,canvas.height);
+        const ex = canvas.width*0.84;
+        ctx.strokeStyle='rgba(160,180,200,0.16)'; ctx.lineWidth=1.2;
+        ctx.beginPath(); ctx.moveTo(ex,canvas.height); ctx.lineTo(ex,canvas.height*0.1); ctx.stroke();
+        spheres.forEach(s=>{
+          s.angle+=s.speed;
+          const x=s.x+Math.cos(s.angle)*12, y=s.y+Math.sin(s.angle)*8;
+          ctx.strokeStyle='rgba(200,210,220,0.22)';
+          ctx.beginPath(); ctx.ellipse(x,y,s.radius,s.radius*0.55,0,0,Math.PI*2); ctx.stroke();
+          ctx.beginPath(); ctx.ellipse(x,y,s.radius*0.55,s.radius,0,0,Math.PI*2); ctx.stroke();
+          ctx.fillStyle='rgba(180,195,210,0.22)';
+          for(let j=0;j<18;j++){
+            const a=(j/18)*Math.PI*2;
+            ctx.beginPath(); ctx.arc(x+Math.cos(a)*s.radius*0.85,y+Math.sin(a)*s.radius*0.48,1.1,0,Math.PI*2); ctx.fill();
+          }
+          for(let sat=0;sat<s.satellites;sat++){
+            const sa=s.angle*2.6+sat*2.4;
+            ctx.strokeStyle='rgba(210,220,235,0.2)';
+            ctx.beginPath(); ctx.ellipse(x+Math.cos(sa)*s.radius*1.6,y+Math.sin(sa)*s.radius,5,3.5,0,0,Math.PI*2); ctx.stroke();
+          }
+        });
+        requestAnimationFrame(drawCelestial);
+      }
+      drawCelestial();
+
+      function initSnapObserver() {
+        const sections = document.querySelectorAll('.snap-section');
+        const navItems = document.querySelectorAll('.nav-icon-item');
+        const obs = new IntersectionObserver((entries) => {
+          entries.forEach(e => {
+            if(e.isIntersecting) {
+              e.target.classList.add('visible');
+              navItems.forEach(n => {
+                n.classList.remove('active');
+                if(n.getAttribute('href') === '#' + e.target.id) n.classList.add('active');
+              });
+            }
+          });
+        }, { threshold: 0.6 });
+        sections.forEach(s => obs.observe(s));
+      }
+
+      document.querySelectorAll('.nav-icon-item').forEach(a => {
+        a.addEventListener('click', function(e) {
+          e.preventDefault();
+          document.querySelector(this.getAttribute('href')).scrollIntoView({ behavior:'smooth' });
+        });
+      });
+
+      // 按钮音效与视差
+      const hoverSound = document.getElementById('hoverSound');
+      if (hoverSound) hoverSound.volume = 0.4;
+      document.querySelectorAll('.btn, .nav-icon-item, .panel-card').forEach(el => {
+        el.addEventListener('mouseenter', () => {
+          if (hoverSound) {
+            hoverSound.currentTime = 0;
+            hoverSound.play().catch(() => {});
+          }
+        });
+      });
+      document.querySelectorAll('.magnetic').forEach(btn => {
+        btn.addEventListener('mousemove', (e) => {
+          const rect = btn.getBoundingClientRect();
+          const x = e.clientX - rect.left - rect.width/2;
+          const y = e.clientY - rect.top - rect.height/2;
+          btn.style.transform = `translate(${x*0.2}px, ${y*0.2}px)`;
+        });
+        btn.addEventListener('mouseleave', () => btn.style.transform = '');
+      });
+
+      // ===== 背景音乐修复：等待用户首次点击页面任意位置 =====
+      const bgm = document.getElementById('bgm');
+      let bgmStarted = false;
+
+      function tryPlayBgm() {
+        if (!bgm || bgmStarted) return;
+        bgm.volume = 0.3;
+        bgm.play().then(() => {
+          bgmStarted = true;
+          console.log('🎵 背景音乐已开始播放');
+        }).catch(err => {
+          console.warn('🎵 背景音乐播放失败，需用户交互', err);
+        });
+      }
+
+      // 监听首次点击（用户手势）
+      document.addEventListener('click', tryPlayBgm, { once: true });
+
+      // 如果用户在加载完成前就点击了，确保音乐尝试播放
+      window.addEventListener('load', () => {
+        if (!bgmStarted) tryPlayBgm();
+      });
+
+      // 页面可见性变化时自动暂停/恢复
+      document.addEventListener('visibilitychange', () => {
+        if (!bgm || !bgmStarted) return;
+        if (document.hidden) {
+          bgm.pause();
+        } else {
+          bgm.play().catch(() => {});
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
