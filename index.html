@@ -5,6 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>起源之地 MOD</title>
   <link rel="icon" type="image/png" href="ico.png">
+  <script type="importmap">
+  {
+      "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+  }
+</script>
   <style>
     :root {
       --bg-void: #020408;
@@ -232,6 +240,11 @@
         <span class="nav-label">起源之地</span>
       </a>
 	  
+	  <a href="#assets" class="nav-icon-item">
+        <div class="nav-icon-img" style="background-image: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23c0d0e0%22 stroke-width=%221.5%22%3E%3Cpath d=%22M4 2v20l6-3 6 3V2L10 5z%22/%3E%3C/svg%3E');"></div>
+        <span class="nav-label">资产蓝图</span>
+      </a>
+	  
 	  <a href="#story" class="nav-icon-item">
  	   <div class="nav-icon-img" style="background-image: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23c0d0e0%22 stroke-width=%221.5%22%3E%3Cpath d=%22M12 2L2 7l10 5 10-5-10-5z%22/%3E%3Cpath d=%22M2 17l10 5 10-5%22/%3E%3Cpath d=%22M2 12l10 5 10-5%22/%3E%3C/svg%3E');"></div>
  	   <span class="nav-label">背景故事</span>
@@ -294,7 +307,29 @@
             <a href="#features" class="btn btn-secondary magnetic">探索源初</a>
           </div>
         </div>
+		
       </section>
+
+
+      <!-- 模型粒子展示 (bg9.png) -->
+      <section class="snap-section" id="assets" style="background-image: url('bg9.png');">
+        <div class="section-content" style="text-align:center;">
+          <div style="margin-bottom:40px;">
+            <div style="color:#8898a8; font-size:0.75rem; letter-spacing:0.18em;">MODEL CLOUD</div>
+            <h2 style="font-size:2.2rem; color:#fff; font-weight:700;">模型粒子视图</h2>
+            <div style="width:50px; height:2px; background:#a0b0c0; margin:14px auto;"></div>
+          </div>
+          <!-- Three.js 渲染容器 -->
+          <div id="particle-container" style="width:100%; height:60vh; position:relative; border:1px solid rgba(200,210,220,0.2); clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); overflow:hidden;">
+            <canvas id="particle-canvas" style="display:block; width:100%; height:100%;"></canvas>
+            <div id="particle-status" style="position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); color:#88ccff; background:rgba(0,0,0,0.7); padding:12px 20px; border-radius:8px; z-index:10;">加载模型中…</div>
+          </div>
+          <p style="color:#8898a8; font-size:0.8rem; margin-top:10px;">基于模型表面均匀采样生成的高密度点云</p>
+        </div>
+		
+      </section>
+
+
 
 		
 		<!-- 背景故事 (bg7.png) -->
@@ -679,5 +714,191 @@
       });
     })();
   </script>
+      });
+    })();
+  </script>
+
+  <!-- 粒子模型模块 (按需加载) -->
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { MeshSurfaceSampler } from 'three/addons/math/MeshSurfaceSampler.js';
+
+    const container = document.getElementById('particle-container');
+    const canvas = document.getElementById('particle-canvas');
+    const statusDiv = document.getElementById('particle-status');
+
+    let scene, camera, renderer, controls, animationId;
+    let isActive = false;
+
+    function initScene() {
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0a0a1a);
+      
+      camera = new THREE.PerspectiveCamera(60, container.clientWidth / container.clientHeight, 0.1, 1000);
+      camera.position.set(15, 10, 30);
+      
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      renderer.setSize(container.clientWidth, container.clientHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      
+      controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.autoRotate = true;
+      controls.autoRotateSpeed = 0.8;
+      
+      scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+    }
+
+    function processModel(gltf) {
+      const meshes = [];
+      gltf.scene.traverse((child) => {
+        if (child.isMesh && child.geometry && child.geometry.attributes.position) {
+          meshes.push(child);
+        }
+      });
+      
+      if (meshes.length === 0) {
+        statusDiv.textContent = '模型无可用网格';
+        return;
+      }
+      
+      let totalVerts = 0;
+      meshes.forEach(m => totalVerts += m.geometry.attributes.position.count);
+      
+      const particleCount = Math.min(80000, Math.max(15000, totalVerts * 2));
+      const positions = new Float32Array(particleCount * 3);
+      const tempPos = new THREE.Vector3();
+      let idx = 0;
+      
+      for (const mesh of meshes) {
+        const vertCount = mesh.geometry.attributes.position.count;
+        const countForThis = Math.floor((vertCount / totalVerts) * particleCount);
+        const sampler = new MeshSurfaceSampler(mesh);
+        sampler.build();
+        for (let i = 0; i < countForThis && idx < particleCount; i++) {
+          sampler.sample(tempPos);
+          positions[idx*3] = tempPos.x;
+          positions[idx*3+1] = tempPos.y;
+          positions[idx*3+2] = tempPos.z;
+          idx++;
+        }
+      }
+      
+      if (idx < particleCount) {
+        const lastMesh = meshes[meshes.length-1];
+        const sampler = new MeshSurfaceSampler(lastMesh);
+        sampler.build();
+        while (idx < particleCount) {
+          sampler.sample(tempPos);
+          positions[idx*3] = tempPos.x;
+          positions[idx*3+1] = tempPos.y;
+          positions[idx*3+2] = tempPos.z;
+          idx++;
+        }
+      }
+      
+      const box = new THREE.Box3().setFromBufferAttribute(new THREE.BufferAttribute(positions, 3));
+      const size = box.getSize(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z);
+      const particleSize = maxDim * 0.00025;
+      
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      
+      const colors = new Float32Array(particleCount * 3);
+      for (let i = 0; i < particleCount; i++) {
+        colors[i*3] = 0.3 + 0.7 * Math.random();
+        colors[i*3+1] = 0.4 + 0.6 * Math.random();
+        colors[i*3+2] = 0.8 + 0.2 * Math.random();
+      }
+      geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      
+      const material = new THREE.PointsMaterial({
+        size: particleSize,
+        vertexColors: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        sizeAttenuation: true,
+      });
+      
+      const points = new THREE.Points(geometry, material);
+      scene.add(points);
+      statusDiv.style.display = 'none';
+    }
+
+    function loadModel() {
+      const loader = new GLTFLoader();
+      loader.load(
+        'model.glb',
+        (gltf) => {
+          processModel(gltf);
+          startRendering();
+        },
+        (xhr) => {
+          const pct = Math.round((xhr.loaded / xhr.total) * 100);
+          statusDiv.textContent = `加载中 ${pct}%`;
+        },
+        (err) => {
+          statusDiv.textContent = '模型加载失败，请检查 model.glb';
+          console.error(err);
+        }
+      );
+    }
+
+    function animate() {
+      animationId = requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    function startRendering() {
+      if (!isActive) {
+        isActive = true;
+        animate();
+      }
+    }
+
+    function stopRendering() {
+      if (animationId) {
+        cancelAnimationFrame(animationId);
+        animationId = null;
+        isActive = false;
+      }
+    }
+
+    window.addEventListener('resize', () => {
+      if (renderer && container) {
+        camera.aspect = container.clientWidth / container.clientHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(container.clientWidth, container.clientHeight);
+      }
+    });
+
+    const section = document.getElementById('assets');
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          if (!scene) {
+            initScene();
+            loadModel();
+          } else {
+            startRendering();
+          }
+        } else {
+          stopRendering();
+        }
+      });
+    }, { threshold: 0.3 });
+
+    observer.observe(section);
+  </script>
+
+</body>
+</html>
+  
+  
+  
 </body>
 </html>
