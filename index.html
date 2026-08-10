@@ -837,8 +837,12 @@
           startRendering();
         },
         (xhr) => {
-          const pct = Math.round((xhr.loaded / xhr.total) * 100);
-          statusDiv.textContent = `加载中 ${pct}%`;
+          if (xhr.total > 0) {
+            const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
+            statusDiv.textContent = `加载中 ${pct}%`;
+          } else {
+            statusDiv.textContent = `加载中...`;
+          }
         },
         (err) => {
           statusDiv.textContent = '模型加载失败，请检查 model.glb';
@@ -899,6 +903,3 @@
 </html>
   
   
-  
-</body>
-</html>
